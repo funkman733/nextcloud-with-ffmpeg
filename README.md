@@ -1,26 +1,49 @@
 # Nextcloud with FFmpeg
 
-Extends the official `nextcloud` image adding **ffmpeg** + **ghostscript** for
-video and PDF preview generation. Required for `OC\Preview\Movie` provider.
+Estende l'immagine ufficiale `nextcloud` aggiungendo **ffmpeg** + **ghostscript**
+per la generazione di anteprime video e PDF (richiesto dal provider `OC\Preview\Movie`),
+più l'header **HSTS** per Apache.
+
+Ad ogni `docker compose pull && up -d` dell'immagine ufficiale, i pacchetti installati
+a mano vengono **persi**. Questo Dockerfile li rende persistenti tra gli aggiornamenti.
 
 ## Build
 
 ```bash
-docker build --build-arg NC_VERSION=32.0 -t local/nextcloud:32-ffmpeg .
+docker build --build-arg NC_VERSION=33.0.3 -t local/nextcloud:33.0.3-ffmpeg .
 ```
 
-## Use in CasaOS docker-compose
+## Uso in docker-compose (CasaOS)
 
 ```yaml
 services:
   nextcloud:
-    image: local/nextcloud:32-ffmpeg
-    # ...rest unchanged
+    image: local/nextcloud:33.0.3-ffmpeg
+    # ...resto invariato
 ```
 
-## Enable video previews in Nextcloud
+## Script idempotente (consigliato)
 
-`config/config.php`:
+`apply-ffmpeg-image.sh` automatizza tutto il flusso dopo un aggiornamento di Nextcloud:
+rileva la versione corrente, builda l'immagine custom, aggiorna il compose, ricrea il
+container, disabilita la maintenance mode e verifica ffmpeg/ghostscript.
+
+```bash
+# Rileva la versione automaticamente
+sudo ./apply-ffmpeg-image.sh
+
+# Oppure forza una versione
+sudo ./apply-ffmpeg-image.sh 33.0.3
+```
+
+Si assume:
+- compose in `/DATA/.casaos/apps/nextcloud/docker-compose.yml`
+- Dockerfile in `/DATA/.casaos/apps/nextcloud/build/Dockerfile`
+- container chiamato `nextcloud`, esposto su `localhost:10081`
+
+## Abilitare anteprime video in Nextcloud
+
+In `config/config.php`:
 ```php
 'enabledPreviewProviders' => [
     'OC\Preview\Movie',
@@ -30,17 +53,20 @@ services:
 ],
 ```
 
-Then pre-generate previews for existing files:
+Per pre-generare le anteprime dei file già esistenti:
 ```bash
 docker exec -u www-data nextcloud php occ preview:generate-all
 ```
 
-## Why this repo
+## Nota importante sul Dockerfile
 
-Each `docker compose pull && up -d` of the official `nextcloud` image
-**erases** any manually installed packages. This Dockerfile makes ffmpeg
-persistent across upgrades.
+La riga HSTS **deve** usare `printf` con virgolette singole esterne:
+```dockerfile
+RUN printf '%s\n' 'Header always set Strict-Transport-Security "max-age=15552000; includeSubDomains"' > /etc/apache2/conf-available/hsts.conf
+```
+Con `echo` le doppie virgolette del valore vengono perse → Apache va in crash loop
+(`Unknown parameter: includeSubDomains`).
 
-## Author
+## Autore
 
 GiaNetMedia (funkman733)
